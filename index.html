@@ -211,6 +211,38 @@ function spendingFor(state,y,m){
   for(const t of tx){ by[t.category]=(by[t.category]||0)-t.amount; }   // money out counts as spent
   return {tx, by};
 }
+// Credit-card payoff simulator. Cards are paid in their listed order (target gets all extra money).
+// "charges" = new charges each month; once a card is paid off those are paid in full every month.
+function debtPlan(debt, extraOverride){
+  const extra = extraOverride!=null ? extraOverride : (debt.extra||0);
+  const lumps = debt.lumps || {};
+  const cards=[...(debt.cards||[])].sort((a,b)=>a.order-b.order)
+    .map(c=>({c, bal:c.balance, done:c.balance<=0, payoff:c.balance<=0?0:null}));
+  let y=debt.startY, m=debt.startM, freed=0, totalInterest=0;
+  const months=[];
+  for(let i=0;i<360 && cards.length && !cards.every(x=>x.done);i++){
+    const lump=lumps[mkey(y,m)]||0;
+    let pool=extra+freed+lump, interest=0;
+    const rows=cards.map(x=>{
+      const r={id:x.c.id,name:x.c.name,interest:0,charges:x.c.charges||0,credit:0,base:0,extra:0,pay:0,end:0,paidOff:false,wasDone:x.done};
+      if(!x.done){ r.interest=Math.round(x.bal*x.c.apr/1200); x.bal+=r.interest; interest+=r.interest; }
+      x.bal+=r.charges;
+      if(i===0 && x.c.credit){ r.credit=Math.min(x.c.credit,x.bal); x.bal-=r.credit; }
+      if(x.done){ r.base=x.bal; x.bal=0; }
+      else { r.base=Math.min(x.c.payment,x.bal); x.bal-=r.base; pool+=x.c.payment-r.base; }
+      return r;
+    });
+    cards.forEach((x,k)=>{ if(!x.done && x.bal>0 && pool>0){ const a=Math.min(pool,x.bal); rows[k].extra=a; x.bal-=a; pool-=a; } });
+    cards.forEach((x,k)=>{ const r=rows[k]; r.pay=r.base+r.extra; r.end=x.bal;
+      if(!x.done && x.bal<=0){ x.done=true; x.payoff=i+1; r.paidOff=true; freed+=Math.max(0,x.c.payment-(x.c.charges||0)); } });
+    totalInterest+=interest;
+    months.push({y,m,rows,interest,lump,total:rows.reduce((s,r)=>s+r.pay,0),
+      extraTotal:rows.reduce((s,r)=>s+r.extra,0),debtLeft:cards.reduce((s,x)=>s+x.bal,0),unused:pool});
+    [y,m]=nextMonth(y,m);
+  }
+  return {months,totalInterest,finished:cards.every(x=>x.done),count:months.length,
+    payoff:Object.fromEntries(cards.map(x=>[x.c.id,x.payoff]))};
+}
 // ===== ENGINE END =====
 
 // ===== CSV / EXCEL IMPORT =====
@@ -314,7 +346,8 @@ function seedState(){
     settings:{startYear:2027,startMonth:1,startCarry:0,lastBackup:null},
     bills,
     incomes:[],
-    splits:{}, categories:cats, rules, txns:[], importMaps:{}
+    splits:{}, categories:cats, rules, txns:[], importMaps:{},
+    debt:{extra:0,startY:2027,startM:1,cards:[],lumps:{},applied:null}
   };
 }
 
@@ -333,7 +366,7 @@ const App=(()=>{
   const todayStr=()=>{ const t=new Date(); return ymd(t.getFullYear(),t.getMonth()+1,t.getDate()); };
 
   function load(){
-    try{ const raw=localStorage.getItem(KEY); state=raw?JSON.parse(raw):seedState(); }catch(e){ state=seedState(); }
+    try{ const raw=localStorage.getItem(KEY); state=raw?Object.assign(seedState(),JSON.parse(raw)):seedState(); }catch(e){ state=seedState(); }
     if(!raw0()) writeLocal();
   }
   function raw0(){ try{ return localStorage.getItem(KEY); }catch(e){ return null; } }
@@ -499,17 +532,18 @@ const App=(()=>{
     document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible') runSync(false); });
   }
 
-  const TABS=[['dash','Home','◉'],['bills','Bills','☰'],['pay','Paychecks','$'],['spend','Spending','%'],['more','More','⋯']];
+  const TABS=[['dash','Home','◉'],['bills','Bills','☰'],['pay','Paychecks','$'],['spend','Spending','%'],['debt','Debt','↓'],['more','More','⋯']];
   function render(){
     $('tabs').innerHTML=TABS.map(([k,l,i])=>`<button class="${view.tab===k?'on':''}" onclick="App.tab('${k}')"><b>${i}</b>${l}</button>`).join('');
     $('monthlabel').textContent=`${MONTHS[view.m-1]} ${view.y}`;
-    $('monthnav').style.visibility = view.tab==='more' ? 'hidden' : 'visible';
-    $('title').textContent = {dash:'Budget',bills:'Bills',pay:'Paychecks',spend:'Spending',more:'More'}[view.tab];
+    $('monthnav').style.visibility = (view.tab==='more'||view.tab==='debt') ? 'hidden' : 'visible';
+    $('title').textContent = {dash:'Budget',bills:'Bills',pay:'Paychecks',spend:'Spending',debt:'Card payoff',more:'More'}[view.tab];
     const v=$('view');
     if(view.tab==='dash') v.innerHTML=renderDash();
     if(view.tab==='bills') v.innerHTML=renderBills();
     if(view.tab==='pay') v.innerHTML=renderPay();
     if(view.tab==='spend') v.innerHTML=renderSpend();
+    if(view.tab==='debt') v.innerHTML=renderDebt();
     if(view.tab==='more') v.innerHTML=renderMore();
   }
   function tab(k){ view.tab=k; window.scrollTo(0,0); render(); }
@@ -914,6 +948,179 @@ const App=(()=>{
     state.categories=next; save(); closeModal(); render();
   }
 
+  // ---------- Debt (credit-card payoff) ----------
+  const monthName=(y,m)=>`${MONTHS[m-1]} ${y}`;
+  const planMonthAt=(d,n)=>{ let y=d.startY,m=d.startM; for(let i=1;i<n;i++) [y,m]=nextMonth(y,m); return [y,m]; };
+  const pct=v=>(Math.round(v*100)/100).toString()+'%';
+  function renderDebt(){
+    const d=state.debt;
+    if(!d.cards.length) return `<div class="card"><h2>Credit-card payoff plan</h2>
+      <div class="small muted">Add your cards with their balance, interest rate and payment, and this tab works out the month each card is paid off.</div>
+      <div class="actions"><button class="btn primary" onclick="App.debtImportStart()">Load cards from file</button><button class="btn" onclick="App.editCard()">+ Add card</button></div></div>`;
+    const p=debtPlan(d), cards=[...d.cards].sort((a,b)=>a.order-b.order);
+    const total=cards.reduce((s,c)=>s+c.balance,0);
+    const nowPay=cards.reduce((s,c)=>s+(c.balance>0?c.payment:0),0);
+    const interestNow=cards.reduce((s,c)=>s+Math.round(c.balance*c.apr/1200),0);
+    const [ey,em]=planMonthAt(d,p.count);
+    let h='';
+    const warn=[];
+    for(const c of cards){
+      if(c.balance>0 && c.payment<c.min) warn.push(`${esc(c.name)}: payment ${money(c.payment)} is below the ${money(c.min)} minimum.`);
+      if(c.balance>0 && c.payment<=Math.round(c.balance*c.apr/1200)+(c.charges||0)) warn.push(`${esc(c.name)}: its payment doesn't cover interest${c.charges?' plus new charges':''}, so the balance grows until extra money reaches it.`);
+    }
+    if(!p.finished) warn.unshift('At these payments the cards are not paid off within 30 years. Raise payments or the extra amount.');
+    h+=`<div class="card"><div class="grid">
+      <div class="stat"><small>Card debt now</small><b>${money(total)}</b></div>
+      <div class="stat"><small>Debt-free</small><b>${p.finished?`${MONTHS[em-1]} ${ey}`:'—'}</b><div class="small muted">${p.finished?p.count+' months':''}</div></div>
+      <div class="stat"><small>Interest this month (est.)</small><b>${money(interestNow)}</b></div>
+      <div class="stat"><small>Total interest (est.)</small><b>${p.finished?money(p.totalInterest):'—'}</b></div></div>
+      <label class="f" style="margin-top:10px"><span>Extra toward cards each month (on top of regular payments)</span>
+      <input type="number" inputmode="decimal" step="50" value="${centsInput(d.extra)}" onchange="App.setDebtExtra(this.value)"></label>
+      <div class="small muted">Regular card payments: ${money(nowPay)}/mo. With the extra: <b>${money(nowPay+d.extra)}/mo</b>. As each card is paid off, its payment rolls into the next card.</div></div>`;
+    if(warn.length) h+=`<div class="note">${warn.join('<br>')}</div>`;
+
+    h+=`<div class="card"><h2>Compare extra amounts</h2><div class="row small muted"><span style="width:70px">Extra/mo</span><span class="grow">Debt-free</span><span class="amt" style="width:90px">Interest (est.)</span></div>`;
+    const opts=[...new Set([0,50000,100000,150000,d.extra])].sort((a,b)=>a-b);
+    for(const ex of opts){
+      const q=debtPlan(d,ex), [qy,qm]=planMonthAt(d,q.count);
+      h+=`<div class="row tap" onclick="App.setDebtExtra(${ex/100})" style="${ex===d.extra?'background:var(--bg);font-weight:600':''}">
+        <span style="width:70px">${money(ex).replace('.00','')}</span><span class="grow">${q.finished?`${MONTHS[qm-1]} ${qy} · ${q.count} mo`:'not within 30 yrs'}</span>
+        <span class="amt" style="width:90px">${q.finished?money(q.totalInterest).replace(/\.\d\d$/,''):'—'}</span></div>`;
+    }
+    h+=`<div class="small muted">Tap a row to use that amount. Interest is estimated from balance × rate ÷ 12; statements use daily balances, so real interest can run a bit higher.</div></div>`;
+
+    const lumps=Object.entries(d.lumps||{}).sort();
+    h+=`<div class="card"><h2>One-time extra payments</h2>
+      <div class="small muted">For example, a third paycheck in a month, a bonus or a tax refund. It goes to whichever card is next in line.</div>
+      ${lumps.map(([k,v])=>`<div class="row"><span class="grow">${monthName(+k.slice(0,4),+k.slice(5,7))}</span>${moneyCls(v)}<button class="btn small" onclick="App.removeLump('${k}')">✕</button></div>`).join('')}
+      <div class="grid" style="margin-top:6px"><input id="lump-m" type="month" value="${mkey(d.startY,d.startM)}"><input id="lump-a" type="number" inputmode="decimal" placeholder="Amount"></div>
+      <div class="actions"><button class="btn" onclick="App.addLump()">+ Add one-time payment</button></div></div>`;
+
+    h+=`<div class="card"><h2>Payoff order</h2><div class="small muted" style="margin-bottom:4px">Extra money goes to the top card still owing. Highest rate first saves the most interest. Use the arrows to reorder.</div>`;
+    cards.forEach((c,i)=>{
+      const po=p.payoff[c.id], [py,pm]=po?planMonthAt(d,po):[0,0];
+      const bill=state.bills.find(b=>b.id===c.billId);
+      h+=`<div class="row"><div class="grow tap" onclick="App.editCard('${c.id}')"><div class="name">${i+1}. ${esc(c.name)}</div>
+        <div class="small muted">${money(c.balance)} · ${pct(c.apr)} · pays ${money(c.payment)}${c.charges?` · +${money(c.charges)} new charges/mo`:''}${bill?'':' · <span class="hl">no bill linked</span>'}</div></div>
+        <div style="text-align:right;min-width:74px" class="small">${c.balance<=0?'<b class="pos">Paid off</b>':po?`<b>${MONTHS[pm-1]} ${py}</b>`:'—'}</div>
+        <span><button class="btn small" onclick="App.moveCard('${c.id}',-1)">↑</button><button class="btn small" onclick="App.moveCard('${c.id}',1)">↓</button></span></div>`;
+    });
+    h+=`<div class="actions"><button class="btn" onclick="App.editCard()">+ Add card</button><button class="btn" onclick="App.debtImportStart()">Load cards from file</button></div></div>`;
+
+    h+=`<div class="card"><h2>Month by month</h2><div class="row small muted"><span style="width:76px">Month</span><span class="grow amt">Card payments</span><span class="amt" style="width:96px">Debt left</span></div>`;
+    p.months.forEach((mo,i)=>{
+      const k=mkey(mo.y,mo.m), open=view.debtOpen===k, done=mo.rows.filter(r=>r.paidOff);
+      h+=`<div class="row tap" onclick="App.toggleDebtMonth('${k}')"><span style="width:76px">${open?'▾':'▸'} ${MONTHS[mo.m-1]} ${String(mo.y).slice(2)}</span>
+        <span class="grow amt">${money(mo.total)}</span><span class="amt" style="width:96px">${money(mo.debtLeft)}</span></div>
+        ${done.length?`<div class="small pos" style="padding:0 0 6px 20px">✓ Paid off: ${done.map(r=>esc(r.name)).join(', ')}</div>`:''}`;
+      if(open) h+=`<div style="padding:0 0 8px 20px">${mo.rows.filter(r=>r.pay||r.end).map(r=>`<div class="row small">
+        <span class="grow name">${esc(r.name)}${r.wasDone?' <span class="muted">(new charges)</span>':''}</span>
+        <span class="amt" style="width:90px">${money(r.pay)}${r.extra?`<div class="muted">incl. ${money(r.extra)} extra</div>`:''}</span>
+        <span class="amt muted" style="width:80px">${r.end?money(r.end):'—'}</span></div>`).join('')}
+        <div class="small muted">Interest this month (est.): ${money(mo.interest)}${mo.lump?` · one-time payment ${money(mo.lump)}`:''}${mo.credit?'':''}</div></div>`;
+    });
+    h+=`</div>`;
+
+    const applied=d.applied;
+    h+=`<div class="card"><h2>Put this plan into your bills</h2>
+      <div class="small muted">Sets each card's bill to its planned payment for every month of the plan, and adds an <b>Extra card payment</b> bill on the last day of the month, so it's paid from your last check. Run it again whenever you change the plan or update balances.
+      ${applied?`<br>Last applied ${md(applied.on)}, ${applied.on.slice(0,4)}.`:''}</div>
+      <div class="actions"><button class="btn primary" onclick="App.applyDebtToBills()">${applied?'Update my bills':'Add plan to my bills'}</button></div></div>`;
+    return h;
+  }
+  function setDebtExtra(v){ const c=toCents(v); state.debt.extra=Math.max(0,c||0); save(); render(); }
+  function toggleDebtMonth(k){ view.debtOpen=view.debtOpen===k?null:k; render(); }
+  function addLump(){
+    const k=$('lump-m').value, a=toCents($('lump-a').value);
+    if(!/^\d{4}-\d{2}$/.test(k)||!a) return toast('Pick a month and enter an amount');
+    state.debt.lumps=state.debt.lumps||{}; state.debt.lumps[k]=(state.debt.lumps[k]||0)+a; save(); render();
+  }
+  function removeLump(k){ delete state.debt.lumps[k]; save(); render(); }
+  function moveCard(id,dir){
+    const list=[...state.debt.cards].sort((a,b)=>a.order-b.order), i=list.findIndex(c=>c.id===id), j=i+dir;
+    if(j<0||j>=list.length) return;
+    [list[i],list[j]]=[list[j],list[i]]; list.forEach((c,k)=>c.order=k); save(); render();
+  }
+  function editCard(id){
+    const c=id?state.debt.cards.find(x=>x.id===id):{name:'',balance:0,apr:0,min:0,payment:0,charges:0,credit:0,billId:''};
+    const bills=[...state.bills].sort((a,b)=>a.name.localeCompare(b.name));
+    openModal(id?'Edit card':'Add card',`
+      <label class="f"><span>Card name</span><input id="cd-name" value="${esc(c.name)}"></label>
+      <div class="grid">
+        <label class="f"><span>Balance now</span><input id="cd-bal" type="number" inputmode="decimal" step="0.01" value="${centsInput(c.balance)}"></label>
+        <label class="f"><span>Interest rate (APR %)</span><input id="cd-apr" type="number" inputmode="decimal" step="0.01" value="${c.apr}"></label>
+        <label class="f"><span>Minimum payment</span><input id="cd-min" type="number" inputmode="decimal" step="0.01" value="${centsInput(c.min)}"></label>
+        <label class="f"><span>Your monthly payment</span><input id="cd-pay" type="number" inputmode="decimal" step="0.01" value="${centsInput(c.payment)}"></label>
+        <label class="f"><span>New charges per month</span><input id="cd-chg" type="number" inputmode="decimal" step="0.01" value="${centsInput(c.charges||0)}"></label>
+        <label class="f"><span>One-time credit, first month (rewards)</span><input id="cd-cred" type="number" inputmode="decimal" step="0.01" value="${centsInput(c.credit||0)}"></label>
+      </div>
+      <label class="f"><span>Paid by this bill</span><select id="cd-bill"><option value="">(not linked)</option>
+        ${bills.map(b=>`<option value="${b.id}" ${b.id===c.billId?'selected':''}>${esc(b.name)}</option>`).join('')}</select></label>
+      ${c.note?`<div class="small muted">${esc(c.note)}</div>`:''}
+      <div class="small muted">Update the balance from each new statement and the schedule recalculates.</div>
+      <div class="actions"><button class="btn primary" onclick="App.saveCard('${id||''}')">Save</button>
+      ${id?`<button class="btn danger" onclick="App.deleteCard('${id}')">Delete</button>`:''}</div>`);
+  }
+  function saveCard(id){
+    const name=$('cd-name').value.trim(); if(!name) return toast('Enter a card name');
+    let c=id?state.debt.cards.find(x=>x.id===id):null;
+    if(!c){ c={id:uid('c'),order:state.debt.cards.length}; state.debt.cards.push(c); }
+    Object.assign(c,{name,balance:toCents($('cd-bal').value)||0,apr:parseFloat($('cd-apr').value)||0,min:toCents($('cd-min').value)||0,
+      payment:toCents($('cd-pay').value)||0,charges:toCents($('cd-chg').value)||0,credit:toCents($('cd-cred').value)||0,billId:$('cd-bill').value});
+    save(); closeModal(); render();
+  }
+  function deleteCard(id){
+    if(!confirm('Remove this card from the payoff plan?')) return;
+    state.debt.cards=state.debt.cards.filter(c=>c.id!==id); save(); closeModal(); render();
+  }
+  function debtImportStart(){
+    openModal('Load cards from file',`<div class="small muted">Pick the card-plan file. It replaces the cards in your payoff plan, and leaves your bills, paychecks and spending alone.</div>
+      <label class="f"><span>File</span><input type="file" accept=".json,application/json" onchange="App.debtImport(this.files[0])"></label>`);
+  }
+  async function debtImport(file){
+    if(!file) return;
+    try{
+      const data=JSON.parse(await file.text());
+      if(data.type!=='budget-debt-plan' || !Array.isArray(data.cards)) throw new Error();
+      if(state.debt.cards.length && !confirm(`Replace your ${state.debt.cards.length} cards with the ${data.cards.length} in this file?`)) return;
+      const norm=s=>String(s||'').toLowerCase().replace(/[^a-z0-9]/g,'');
+      const unlinked=[];
+      state.debt.cards=data.cards.map((c,i)=>{
+        const b=state.bills.find(b=>norm(b.name)===norm(c.billName));
+        if(!b) unlinked.push(c.name);
+        return {id:uid('c'),order:i,name:c.name,balance:c.balance,apr:c.apr,min:c.min,payment:c.payment,charges:c.charges||0,credit:c.credit||0,billId:b?b.id:'',note:c.note||''};
+      });
+      if(data.extra!=null) state.debt.extra=data.extra;
+      if(data.lumps) state.debt.lumps=Object.assign({},data.lumps);
+      if(data.startY){ state.debt.startY=data.startY; state.debt.startM=data.startM; }
+      for(const cat of data.categories||[]) if(!state.categories.some(c=>c.name===cat.name)) state.categories.splice(Math.max(0,state.categories.length-3),0,cat);
+      for(const r of (data.rules||[]).slice().reverse()) if(!state.rules.some(x=>x.keyword.toUpperCase()===r.keyword.toUpperCase())) state.rules.unshift(r);
+      save(); closeModal(); render();
+      toast(unlinked.length?`Loaded. Not linked to a bill: ${unlinked.join(', ')}`:`Loaded ${data.cards.length} cards`);
+    }catch(e){ toast("That file isn't a card-plan file"); }
+  }
+  function applyDebtToBills(){
+    const d=state.debt, p=debtPlan(d);
+    if(!p.finished) return toast('Fix the plan first: it never pays off');
+    const prev=d.applied;
+    if(prev) for(const id of prev.billIds){ const b=state.bills.find(x=>x.id===id); if(b) for(const k of prev.keys) delete b.overrides[k]; }
+    let extraBill=state.bills.find(b=>b.id===(prev&&prev.extraBillId)) || state.bills.find(b=>b.name==='Extra card payment');
+    if(!extraBill){ extraBill={id:uid('b'),name:'Extra card payment',category:'Credit Cards',day:31,freq:'monthly',amount:0,autoPay:false,active:true,overrides:{}}; state.bills.push(extraBill); }
+    extraBill.day=31; extraBill.amount=0; extraBill.active=true;
+    const byId=Object.fromEntries(d.cards.map(c=>[c.id,c]));
+    const billIds=new Set([extraBill.id]), keys=[];
+    for(const c of d.cards){ const b=state.bills.find(x=>x.id===c.billId); if(b){ b.amount=c.charges||0; billIds.add(b.id); } }
+    for(const mo of p.months){
+      const k=mkey(mo.y,mo.m); keys.push(k);
+      for(const r of mo.rows){ const b=state.bills.find(x=>x.id===byId[r.id].billId); if(b) setOverride(b,mo.y,mo.m,r.base); }
+      setOverride(extraBill,mo.y,mo.m,mo.extraTotal);
+    }
+    d.applied={billIds:[...billIds],keys,extraBillId:extraBill.id,on:todayStr()};
+    save(); render();
+    const [ey,em]=planMonthAt(d,p.count);
+    toast(`Bills updated ${MONTHS[d.startM-1]} ${d.startY} – ${MONTHS[em-1]} ${ey}`);
+  }
+
   // ---------- More ----------
   function renderMore(){
     const s=state.settings;
@@ -992,7 +1199,8 @@ const App=(()=>{
     filterCat,filterCatI,setCat,txDetail,saveTx,deleteTx,importStart,importFile,impSet,importCommit,
     editRules,addRule,moveRule,saveRules,editCategories,addCat,saveCats,
     moreYear,goMonth,saveStart,backup,restore,resetAll,closeModal,
-    runSync,resolveConflict,connectSync,disconnectSync};
+    runSync,resolveConflict,connectSync,disconnectSync,
+    setDebtExtra,toggleDebtMonth,addLump,removeLump,moveCard,editCard,saveCard,deleteCard,debtImportStart,debtImport,applyDebtToBills};
 })();
 App.init();
 </script>

@@ -1,5 +1,5 @@
 // Lets the app open with no internet. Always tries for the newest version first.
-const CACHE = 'budget-v2';
+const CACHE = 'budget-v3';
 const FILES = ['./', 'index.html', 'manifest.json', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener('activate', e => { e.waitUntil(self.clients.claim()); });
