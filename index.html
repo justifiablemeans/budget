@@ -1,0 +1,851 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Budget">
+<meta name="theme-color" content="#1f7a45">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<title>Budget</title>
+<style>
+:root{
+  --bg:#f4f5f7; --card:#fff; --text:#1b1d21; --muted:#6b7280; --line:#e5e7eb;
+  --accent:#1f7a45; --neg:#c62828; --pos:#1f7a45; --hl:#fff1c2; --hl-line:#e0a800;
+  --c1:#2e9e4f; --c2:#2f6fd6; --c3:#e0569b; --c4:#8fbf1f;
+}
+@media (prefers-color-scheme: dark){
+  :root{ --bg:#111317; --card:#1c1f25; --text:#eceff4; --muted:#9aa3b2; --line:#2c313a;
+    --hl:#4a3b00; --hl-line:#e0a800; --neg:#ff6b6b; --pos:#4cc77a; }
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);
+  font:15px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;-webkit-text-size-adjust:100%}
+header{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px solid var(--line);
+  padding:calc(env(safe-area-inset-top) + 8px) 12px 8px;display:flex;align-items:center;gap:8px}
+header h1{font-size:17px;margin:0;flex:1}
+.monthnav{display:flex;align-items:center;gap:4px}
+.monthnav span{min-width:88px;text-align:center;font-weight:600}
+main{max-width:680px;margin:0 auto;padding:12px 12px calc(84px + env(safe-area-inset-bottom))}
+nav.tabs{position:fixed;bottom:0;left:0;right:0;z-index:5;background:var(--card);border-top:1px solid var(--line);
+  display:flex;padding-bottom:env(safe-area-inset-bottom)}
+nav.tabs button{flex:1;border:0;background:none;color:var(--muted);padding:8px 0 10px;font-size:11px}
+nav.tabs button b{display:block;font-size:20px;line-height:1.2;font-weight:400}
+nav.tabs button.on{color:var(--accent);font-weight:600}
+button,.btn{font:inherit;cursor:pointer}
+.btn{border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:10px;padding:8px 12px}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.danger{color:var(--neg)}
+.btn.small{padding:4px 9px;font-size:13px;border-radius:8px}
+.iconbtn{border:0;background:none;color:var(--accent);font-size:22px;padding:2px 8px}
+.card{background:var(--card);border-radius:14px;padding:12px;margin-bottom:12px;border:1px solid var(--line)}
+.card h2{font-size:15px;margin:0 0 8px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.stat{background:var(--bg);border-radius:10px;padding:8px 10px}
+.stat small{display:block;color:var(--muted);font-size:12px}
+.stat b{font-size:17px}
+.neg{color:var(--neg)} .pos{color:var(--pos)} .muted{color:var(--muted)} .small{font-size:12px}
+.row{display:flex;align-items:center;gap:8px;padding:8px 2px;border-bottom:1px solid var(--line)}
+.row:last-child{border-bottom:0}
+.row .grow{flex:1;min-width:0}
+.row .name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tap{cursor:pointer}
+.amt{font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right}
+.hl{background:var(--hl);border-radius:6px;padding:1px 6px;box-shadow:inset 0 0 0 1px var(--hl-line)}
+.check{border-radius:14px;overflow:hidden;margin-bottom:12px;background:var(--card);border:1px solid var(--line)}
+.check .band{color:#fff;padding:8px 12px;display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.check .band b{font-size:15px}
+.check .body{padding:4px 12px 8px}
+.check .foot{display:flex;justify-content:space-between;padding:8px 12px;background:var(--bg);font-weight:600}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;flex:none}
+.edge{border-left:5px solid var(--line);padding-left:8px}
+.bar{height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin-top:4px}
+.bar i{display:block;height:100%;background:var(--accent)}
+.bar i.over{background:var(--neg)}
+.note{background:var(--hl);border-radius:10px;padding:8px 10px;margin-bottom:12px;font-size:13px}
+.toolbar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+label.f{display:block;margin:8px 0}
+label.f span{display:block;font-size:12px;color:var(--muted);margin-bottom:3px}
+input,select{font:inherit;font-size:16px;color:var(--text);background:var(--card);border:1px solid var(--line);
+  border-radius:8px;padding:7px 9px;width:100%}
+input[type=checkbox]{width:auto;transform:scale(1.2);margin-right:6px}
+select.inline{width:auto;max-width:140px;font-size:13px;padding:4px 6px}
+.months{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.months label{font-size:12px;color:var(--muted)}
+.months input.over{background:var(--hl);border-color:var(--hl-line)}
+#overlay{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:20;display:none;align-items:flex-end;justify-content:center}
+#overlay.open{display:flex}
+#sheet{background:var(--card);width:100%;max-width:680px;max-height:92vh;overflow:auto;border-radius:16px 16px 0 0;
+  padding:14px 14px calc(18px + env(safe-area-inset-bottom))}
+#sheet h3{margin:0 0 8px;font-size:17px;display:flex;justify-content:space-between;align-items:center}
+.actions{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
+.actions .btn{flex:1}
+table.preview{width:100%;border-collapse:collapse;font-size:12px}
+table.preview td{border-bottom:1px solid var(--line);padding:4px}
+#toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(80px + env(safe-area-inset-bottom));background:#222;color:#fff;
+  padding:8px 14px;border-radius:20px;font-size:13px;z-index:30;display:none}
+.empty{color:var(--muted);text-align:center;padding:18px 0}
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">Budget</h1>
+  <div class="monthnav" id="monthnav">
+    <button class="iconbtn" onclick="App.shiftMonth(-1)" aria-label="Previous month">‹</button>
+    <span id="monthlabel"></span>
+    <button class="iconbtn" onclick="App.shiftMonth(1)" aria-label="Next month">›</button>
+  </div>
+</header>
+<main id="view"></main>
+<nav class="tabs" id="tabs"></nav>
+<div id="overlay" onclick="if(event.target===this)App.closeModal()"><div id="sheet"></div></div>
+<div id="toast"></div>
+
+<script>
+// ===== ENGINE START =====
+// All money is stored in cents (whole numbers) so totals never drift.
+const CHECK_COLORS = ['var(--c1)','var(--c2)','var(--c3)','var(--c4)'];
+const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+function pad(n){ return String(n).padStart(2,'0'); }
+function ymd(y,m,d){ return `${y}-${pad(m)}-${pad(d)}`; }
+function mkey(y,m){ return `${y}-${pad(m)}`; }
+function daysIn(y,m){ return new Date(Date.UTC(y,m,0)).getUTCDate(); }
+function dnum(s){ const [y,m,d]=s.split('-').map(Number); return Date.UTC(y,m-1,d)/86400000; }
+function fromDnum(n){ const t=new Date(n*86400000); return ymd(t.getUTCFullYear(),t.getUTCMonth()+1,t.getUTCDate()); }
+function nextMonth(y,m){ return m===12?[y+1,1]:[y,m+1]; }
+function checkColor(n){ return CHECK_COLORS[Math.min(n,4)-1] || 'var(--line)'; }
+function isDue(freq,m){ return freq==='even' ? m%2===0 : freq==='odd' ? m%2===1 : true; }
+function billOverride(b,y,m){ const o=b.overrides && b.overrides[mkey(y,m)]; return o==null ? null : o; }
+function billAmount(b,y,m){ const o=billOverride(b,y,m); return o==null ? b.amount : o; }
+
+// Every deposit in a month, in date order (skipped ones are flagged, not removed).
+function depositsFor(state,y,m){
+  const start=dnum(ymd(y,m,1)), end=dnum(ymd(y,m,daysIn(y,m)));
+  const out=[];
+  for(const src of state.incomes){
+    if(src.active===false) continue;
+    const dates=[];
+    if(src.schedule==='monthly'){
+      const d=dnum(ymd(y,m,Math.min(src.day||1,daysIn(y,m))));
+      if(d>=dnum(src.firstDate)) dates.push(d);
+    } else {
+      const first=dnum(src.firstDate);
+      let d=first;
+      if(start>first) d=first+Math.ceil((start-first)/14)*14;
+      for(;d<=end;d+=14) dates.push(d);
+    }
+    for(const d of dates){
+      const date=fromDnum(d), o=src.overrides && src.overrides[date];
+      out.push({date, day:Number(date.slice(8)), source:src,
+        amount: o && o.amount!=null ? o.amount : src.amount,
+        overridden: !!o, skipped: !!(o && o.skipped)});
+    }
+  }
+  out.sort((a,b)=> a.date<b.date?-1 : a.date>b.date?1 : (a.source.order||0)-(b.source.order||0));
+  return out;
+}
+
+// Which check pays which bills, for one month, given the carryover coming in.
+function planMonth(state,y,m,carryIn){
+  const all=depositsFor(state,y,m), deps=all.filter(d=>!d.skipped);
+  const last=daysIn(y,m), key=mkey(y,m);
+  const custom=(state.splits && state.splits[key]) || [];
+  const starts=deps.map((d,i)=> i<custom.length ? custom[i] : (i===0 ? 1 : d.day));
+  if(starts.length) starts[0]=1;
+  for(let i=1;i<starts.length;i++) starts[i]=Math.max(starts[i],starts[i-1]);
+  const due=state.bills.filter(b=>b.active!==false && isDue(b.freq,m)).map(b=>{
+    const day=Math.min(Math.max(b.day,1),last);
+    return {bill:b, day, date:ymd(y,m,day), amount:billAmount(b,y,m), overridden:billOverride(b,y,m)!=null, check:0};
+  }).sort((a,b)=> a.day-b.day || a.bill.name.localeCompare(b.bill.name));
+  const checks=deps.map((dep,i)=>{
+    const first=starts[i], lastDay= i+1<starts.length ? starts[i+1]-1 : last;
+    const bills=due.filter(x=>x.day>=first && x.day<=lastDay);
+    bills.forEach(x=>x.check=i+1);
+    const billsTotal=bills.reduce((s,x)=>s+x.amount,0);
+    return {number:i+1, deposit:dep, first, last:lastDay, bills, billsTotal, leftOver:dep.amount-billsTotal};
+  });
+  const income=deps.reduce((s,d)=>s+d.amount,0);
+  const billsTotal=due.reduce((s,x)=>s+x.amount,0);
+  const carryOut= checks.length ? checks[checks.length-1].leftOver : carryIn-billsTotal;
+  return {y,m,carryIn,checks,deposits:all,due,income,billsTotal,net:income-billsTotal,carryOut,custom:custom.length>0};
+}
+
+// Any month, with carryover chained forward from the start month.
+function planFor(state,y,m){
+  let cy=state.settings.startYear, cm=state.settings.startMonth, carry=state.settings.startCarry;
+  if(y*12+m < cy*12+cm) return planMonth(state,y,m,0);
+  while(cy*12+cm < y*12+m){ carry=planMonth(state,cy,cm,carry).carryOut; [cy,cm]=nextMonth(cy,cm); }
+  return planMonth(state,y,m,carry);
+}
+
+function yearPlans(state,y){
+  const out=[]; let carry=planFor(state,y,1).carryIn;
+  for(let m=1;m<=12;m++){ const p=planMonth(state,y,m,carry); out.push(p); carry=p.carryOut; }
+  return out;
+}
+
+function upcomingBills(state,fromDate,days){
+  const s=dnum(fromDate), e=s+days, out=[];
+  let y=+fromDate.slice(0,4), m=+fromDate.slice(5,7), p=planFor(state,y,m);
+  for(let guard=0; guard<3; guard++){
+    for(const b of p.due){ const d=dnum(b.date); if(d>=s && d<=e) out.push(b); }
+    if(dnum(ymd(y,m,daysIn(y,m)))>=e) break;
+    const carry=p.carryOut; [y,m]=nextMonth(y,m); p=planMonth(state,y,m,carry);
+  }
+  return out;
+}
+
+// Spending: rules are checked top to bottom; first keyword found in the description wins.
+function categorize(state,desc){
+  const d=(desc||'').toUpperCase();
+  for(const r of state.rules){ if(r.keyword && d.includes(r.keyword.toUpperCase())) return r.category; }
+  return 'Uncategorized';
+}
+function spendingFor(state,y,m){
+  const k=mkey(y,m), tx=state.txns.filter(t=>t.date.startsWith(k));
+  const by={};
+  for(const t of tx){ by[t.category]=(by[t.category]||0)-t.amount; }   // money out counts as spent
+  return {tx, by};
+}
+// ===== ENGINE END =====
+
+// ===== CSV / EXCEL IMPORT =====
+function parseCSV(text){
+  text=text.replace(/^\uFEFF/,'');
+  const rows=[]; let row=[], f='', q=false;
+  for(let i=0;i<text.length;i++){
+    const c=text[i];
+    if(q){ if(c==='"'){ if(text[i+1]==='"'){f+='"';i++;} else q=false; } else f+=c; }
+    else if(c==='"') q=true;
+    else if(c===','){ row.push(f); f=''; }
+    else if(c==='\n'){ row.push(f); rows.push(row); row=[]; f=''; }
+    else if(c!=='\r') f+=c;
+  }
+  if(f!=='' || row.length){ row.push(f); rows.push(row); }
+  return rows.filter(r=>r.some(x=>String(x).trim()!==''));
+}
+function parseDate(v){
+  const s=String(v==null?'':v).trim();
+  let r;
+  if((r=s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/))) return ymd(+r[1],+r[2],+r[3]);
+  if((r=s.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})/))){ let y=+r[3]; if(y<100) y+=2000; return ymd(y,+r[1],+r[2]); }
+  if(/^\d{5}(\.\d+)?$/.test(s)) return fromDnum(Math.floor(+s)-25569);   // Excel serial date
+  const t=Date.parse(s); if(!isNaN(t)){ const d=new Date(t); return ymd(d.getFullYear(),d.getMonth()+1,d.getDate()); }
+  return null;
+}
+function parseAmount(v){
+  if(typeof v==='number') return Math.round(v*100);
+  let s=String(v==null?'':v).trim(); if(!s) return null;
+  const neg=/^\(.*\)$/.test(s) || /^-|-$|^\$-/.test(s) || /\bDR\b/i.test(s);
+  s=s.replace(/[^0-9.]/g,''); if(!s) return null;
+  const n=Math.round(parseFloat(s)*100); if(isNaN(n)) return null;
+  return neg ? -n : n;
+}
+function guessMapping(headers, rows){
+  const h=headers.map(x=>String(x).toLowerCase());
+  const find=(re,not)=>h.findIndex(x=>re.test(x) && !(not && not.test(x)));
+  const m={date:find(/date/), desc:find(/desc|memo|payee|merchant|details|name/), amt:find(/amount/,/debit|credit/),
+           debit:find(/debit|withdraw/), credit:find(/credit|deposit/)};
+  if(m.desc<0) m.desc=h.findIndex((x,i)=>i!==m.date && i!==m.amt);
+  m.mode = m.amt>=0 ? 'single' : (m.debit>=0 && m.credit>=0 ? 'two' : 'single');
+  if(m.mode==='single' && m.amt<0) m.amt=h.length-1;
+  let pos=0, n=0;
+  if(m.mode==='single') for(const r of rows.slice(0,50)){ const a=parseAmount(r[m.amt]); if(a!=null){ n++; if(a>0) pos++; } }
+  m.sign = n && pos/n>0.5 ? 'positive' : 'negative';   // how purchases appear in this file
+  return m;
+}
+function rowsToTxns(rows,map){
+  const out=[];
+  for(const r of rows){
+    const date=parseDate(r[map.date]); if(!date) continue;
+    const desc=String(r[map.desc]||'').trim().replace(/\s+/g,' ');
+    let amt;
+    if(map.mode==='two'){
+      const d=parseAmount(r[map.debit])||0, c=parseAmount(r[map.credit])||0;
+      if(!d && !c) continue;
+      amt=Math.abs(c)-Math.abs(d);
+    } else {
+      amt=parseAmount(r[map.amt]); if(amt==null) continue;
+      if(map.sign==='positive') amt=-amt;
+    }
+    out.push({date,desc,amount:amt});
+  }
+  return out;
+}
+let xlsxLoading=null;
+function loadXLSX(){
+  if(window.XLSX) return Promise.resolve();
+  if(!xlsxLoading) xlsxLoading=new Promise((ok,fail)=>{
+    const s=document.createElement('script');
+    s.src='https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
+    s.onload=ok; s.onerror=()=>{ xlsxLoading=null; fail(new Error('Could not load the Excel reader. Check your connection, or export as CSV.')); };
+    document.head.appendChild(s);
+  });
+  return xlsxLoading;
+}
+async function readFileRows(file){
+  if(/\.(xlsx|xls)$/i.test(file.name)){
+    await loadXLSX();
+    const wb=XLSX.read(await file.arrayBuffer(),{type:'array'});
+    const ws=wb.Sheets[wb.SheetNames[0]];
+    return XLSX.utils.sheet_to_json(ws,{header:1,raw:false,defval:''}).filter(r=>r.some(x=>String(x).trim()!==''));
+  }
+  return parseCSV(await file.text());
+}
+
+// ===== STARTING DATA =====
+function seedState(){
+  // Your own bills and income are NOT stored in this file (it may be public).
+  // Load them once from your private starting-data file on the More tab.
+  const bills=[];
+  const cats=[['Groceries',0,true],['Gas',0,true],['Dining Out',0,true],['Shopping',0,true],['Home Improvement',0,true],
+    ['Entertainment',0,true],['Bills & Payments',0,true],['Other',0,true],['Uncategorized',0,true],
+    ['Income',0,false],['Transfers',0,false]].map(([name,budget,track])=>({name,budget,track}));
+  const rules=[['SHELL','Gas'],['CHEVRON','Gas'],['MAVERIK','Gas'],['COSTCO GAS','Gas'],['WINCO','Groceries'],
+    ['WALMART','Groceries'],['ALBERTSONS','Groceries'],['FRED MEYER','Groceries'],['HOME DEPOT','Home Improvement'],
+    ['LOWES','Home Improvement'],['AMAZON','Shopping'],['NETFLIX','Entertainment'],['PAYROLL','Income'],
+    ['TRANSFER','Transfers']].map(([keyword,category])=>({keyword,category}));
+  return {
+    version:1,
+    settings:{startYear:2027,startMonth:1,startCarry:0,lastBackup:null},
+    bills,
+    incomes:[],
+    splits:{}, categories:cats, rules, txns:[], importMaps:{}
+  };
+}
+
+// ===== APP / SCREENS =====
+const KEY='budget-app-v1';
+const App=(()=>{
+  let state, view;
+  const $=id=>document.getElementById(id);
+  const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const money=c=>(c<0?'-':'')+'$'+(Math.abs(c)/100).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+  const moneyCls=c=>`<span class="amt ${c<0?'neg':''}">${money(c)}</span>`;
+  const toCents=v=>{ const n=parseFloat(String(v).replace(/[$,\s]/g,'')); return isNaN(n)?null:Math.round(n*100); };
+  const centsInput=c=>c==null?'':(c/100).toFixed(2);
+  const md=s=>`${MONTHS[+s.slice(5,7)-1]} ${+s.slice(8)}`;
+  const uid=p=>p+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+  const todayStr=()=>{ const t=new Date(); return ymd(t.getFullYear(),t.getMonth()+1,t.getDate()); };
+
+  function load(){
+    try{ const raw=localStorage.getItem(KEY); state=raw?JSON.parse(raw):seedState(); }catch(e){ state=seedState(); }
+    if(!raw0()) save();
+  }
+  function raw0(){ try{ return localStorage.getItem(KEY); }catch(e){ return null; } }
+  function save(){
+    try{ localStorage.setItem(KEY,JSON.stringify(state)); }
+    catch(e){ toast('Could not save on this device'); }
+  }
+  function toast(msg){ const t=$('toast'); t.textContent=msg; t.style.display='block'; clearTimeout(toast.t); toast.t=setTimeout(()=>t.style.display='none',2600); }
+
+  function init(){
+    load();
+    const t=todayStr(), y=+t.slice(0,4), m=+t.slice(5,7), s=state.settings;
+    const startFirst = y*12+m < s.startYear*12+s.startMonth;
+    view={tab:'dash', y:startFirst?s.startYear:y, m:startFirst?s.startMonth:m, spendFilter:null};
+    try{ if(navigator.storage && navigator.storage.persist) navigator.storage.persist(); }catch(e){}
+    if('serviceWorker' in navigator && location.protocol==='https:') navigator.serviceWorker.register('sw.js').catch(()=>{});
+    render();
+  }
+
+  const TABS=[['dash','Home','◉'],['bills','Bills','☰'],['pay','Paychecks','$'],['spend','Spending','%'],['more','More','⋯']];
+  function render(){
+    $('tabs').innerHTML=TABS.map(([k,l,i])=>`<button class="${view.tab===k?'on':''}" onclick="App.tab('${k}')"><b>${i}</b>${l}</button>`).join('');
+    $('monthlabel').textContent=`${MONTHS[view.m-1]} ${view.y}`;
+    $('monthnav').style.visibility = view.tab==='more' ? 'hidden' : 'visible';
+    $('title').textContent = {dash:'Budget',bills:'Bills',pay:'Paychecks',spend:'Spending',more:'More'}[view.tab];
+    const v=$('view');
+    if(view.tab==='dash') v.innerHTML=renderDash();
+    if(view.tab==='bills') v.innerHTML=renderBills();
+    if(view.tab==='pay') v.innerHTML=renderPay();
+    if(view.tab==='spend') v.innerHTML=renderSpend();
+    if(view.tab==='more') v.innerHTML=renderMore();
+  }
+  function tab(k){ view.tab=k; window.scrollTo(0,0); render(); }
+  function shiftMonth(d){ let {y,m}=view; m+=d; if(m<1){m=12;y--;} if(m>12){m=1;y++;} view.y=y; view.m=m; view.spendFilter=null; render(); }
+
+  // ---------- Dashboard ----------
+  function renderDash(){
+    const p=planFor(state,view.y,view.m), s=state.settings;
+    let h='';
+    if(!state.bills.length && !state.incomes.length) h+=`<div class="note"><b>Welcome!</b> To load your bills and paychecks, go to <b>More</b> and pick your <b>budget-starting-data.json</b> file under "Restore from a backup file". Or add them by hand on the Bills and Paychecks tabs.</div>`;
+    if(view.y*12+view.m < s.startYear*12+s.startMonth) h+=`<div class="note">This month is before your start month (${MONTHS[s.startMonth-1]} ${s.startYear}), so no carryover is counted.</div>`;
+    h+=`<div class="card"><div class="grid">
+      <div class="stat"><small>Income</small><b>${money(p.income)}</b></div>
+      <div class="stat"><small>Bills</small><b>${money(p.billsTotal)}</b></div>
+      <div class="stat"><small>Net</small><b class="${p.net<0?'neg':''}">${money(p.net)}</b></div>
+      <div class="stat"><small>Carryover in</small><b class="${p.carryIn<0?'neg':''}">${money(p.carryIn)}</b></div>
+    </div><div class="small muted" style="margin-top:8px">Carryover into next month: <b>${money(p.carryOut)}</b></div></div>`;
+    if(p.custom) h+=`<div class="note">This month uses a custom split between checks. Change it on the Paychecks tab.</div>`;
+    if(!p.checks.length) h+=`<div class="card empty">No deposits this month.</div>`;
+    for(const c of p.checks) h+=checkCard(c);
+    const t=todayStr(), start=ymd(s.startYear,s.startMonth,1), from=t>start?t:start;
+    const up=upcomingBills(state,from,30);
+    h+=`<div class="card"><h2>Due in the next 30 days</h2>${up.length?up.map(b=>`
+      <div class="row tap" onclick="App.billMonth('${b.bill.id}',${+b.date.slice(0,4)},${+b.date.slice(5,7)})">
+        <span class="dot" style="background:${checkColor(b.check)}"></span>
+        <span class="muted small" style="width:48px">${md(b.date)}</span>
+        <span class="grow name">${esc(b.bill.name)}</span>
+        <span class="${b.overridden?'hl':''}">${moneyCls(b.amount)}</span></div>`).join(''):'<div class="empty">Nothing due.</div>'}
+      <div class="small muted" style="margin-top:6px">Total: ${money(up.reduce((a,b)=>a+b.amount,0))}</div></div>`;
+    return h;
+  }
+  function checkCard(c){
+    const d=c.deposit;
+    return `<div class="check"><div class="band" style="background:${checkColor(c.number)}">
+      <b>Check ${c.number} · ${md(d.date)}</b><span>${money(d.amount)}</span></div>
+      <div class="body"><div class="small muted" style="padding:4px 0">${esc(d.source.name)} · pays bills due on day ${c.first}${c.last>c.first?'–'+c.last:''}${c.last<c.first?' (none)':''}</div>
+      ${c.bills.map(b=>`<div class="row tap" onclick="App.billMonth('${b.bill.id}',${view.y},${view.m})">
+        <span class="muted small" style="width:26px">${b.day}</span><span class="grow name">${esc(b.bill.name)}</span>
+        <span class="${b.overridden?'hl':''}">${moneyCls(b.amount)}</span></div>`).join('') || '<div class="empty">No bills in this range.</div>'}
+      </div><div class="foot"><span>Bills ${money(c.billsTotal)}</span><span>Left over ${moneyCls(c.leftOver)}</span></div></div>`;
+  }
+
+  // ---------- Bills ----------
+  function renderBills(){
+    const p=planFor(state,view.y,view.m);
+    const byId={}; for(const x of p.due) byId[x.bill.id]=x;
+    const list=[...state.bills].sort((a,b)=>a.day-b.day||a.name.localeCompare(b.name));
+    let h=`<div class="toolbar"><button class="btn primary" onclick="App.editBill()">+ Add bill</button></div>
+      <div class="small muted" style="margin-bottom:8px">Colors show which check pays each bill in ${MONTHS[view.m-1]} ${view.y}. Highlighted amounts are changed for that month only. Tap a bill to edit it.</div>
+      <div class="card">`;
+    for(const b of list){
+      const x=byId[b.id];
+      const col= x ? checkColor(x.check) : 'var(--line)';
+      h+=`<div class="row tap edge" style="border-left-color:${col}" onclick="App.editBill('${b.id}')">
+        <div class="grow"><div class="name">${esc(b.name)}${b.active===false?' <span class="muted small">(off)</span>':''}</div>
+        <div class="small muted">${esc(b.category)} · day ${b.day} · ${b.freq==='monthly'?'monthly':b.freq==='even'?'even months':'odd months'}${b.autoPay?' · AutoPay':''}</div></div>
+        <div style="text-align:right">${x?`<span class="${x.overridden?'hl':''}">${moneyCls(x.amount)}</span>`:'<span class="muted small">not due</span>'}
+        ${x&&x.overridden?`<div class="small muted">usual ${money(b.amount)}</div>`:''}</div></div>`;
+    }
+    h+=`</div><div class="small muted">Bills this month: ${money(p.billsTotal)}</div>`;
+    return h;
+  }
+  function billMonth(id,y,m){
+    const b=state.bills.find(x=>x.id===id); if(!b) return;
+    const o=billOverride(b,y,m);
+    openModal(`${esc(b.name)} · ${MONTHS[m-1]} ${y}`,`
+      <label class="f"><span>Amount for ${MONTHS[m-1]} ${y}</span><input id="bm-amt" type="number" inputmode="decimal" step="0.01" value="${centsInput(billAmount(b,y,m))}"></label>
+      <div class="small muted">Usual amount: ${money(b.amount)}${o!=null?' · <span class="hl">changed for this month</span>':''}</div>
+      <div class="actions"><button class="btn primary" onclick="App.saveBillMonth('${id}',${y},${m})">Save</button>
+      ${o!=null?`<button class="btn" onclick="App.clearBillMonth('${id}',${y},${m})">Use usual amount</button>`:''}</div>
+      <div class="actions"><button class="btn small" onclick="App.editBill('${id}')">Edit bill…</button></div>`);
+  }
+  function setOverride(b,y,m,c){
+    b.overrides=b.overrides||{};
+    if(c==null || c===b.amount) delete b.overrides[mkey(y,m)]; else b.overrides[mkey(y,m)]=c;
+  }
+  function saveBillMonth(id,y,m){
+    const b=state.bills.find(x=>x.id===id), c=toCents($('bm-amt').value);
+    if(c==null) return toast('Enter an amount');
+    setOverride(b,y,m,c); save(); closeModal(); render();
+  }
+  function clearBillMonth(id,y,m){ const b=state.bills.find(x=>x.id===id); setOverride(b,y,m,null); save(); closeModal(); render(); }
+
+  let billEditYear;
+  function editBill(id,year){
+    const b=id?state.bills.find(x=>x.id===id):{name:'',category:'',day:1,freq:'monthly',amount:0,autoPay:true,active:true,overrides:{}};
+    billEditYear=year||view.y;
+    const cats=[...new Set(state.bills.map(x=>x.category))];
+    const months=MONTHS.map((mn,i)=>{
+      const o=id?billOverride(b,billEditYear,i+1):null, due=isDue(b.freq,i+1);
+      return `<div><label>${mn}${due?'':' (off)'}</label><input class="${o!=null?'over':''}" data-m="${i+1}" type="number" inputmode="decimal" step="0.01" placeholder="${centsInput(b.amount)}" value="${o!=null?centsInput(o):''}"></div>`;
+    }).join('');
+    openModal(id?'Edit bill':'New bill',`
+      <label class="f"><span>Name</span><input id="eb-name" value="${esc(b.name)}"></label>
+      <label class="f"><span>Category</span><input id="eb-cat" list="eb-cats" value="${esc(b.category)}"><datalist id="eb-cats">${cats.map(c=>`<option value="${esc(c)}">`).join('')}</datalist></label>
+      <div class="grid">
+        <label class="f"><span>Due day (1–31)</span><input id="eb-day" type="number" inputmode="numeric" min="1" max="31" value="${b.day}"></label>
+        <label class="f"><span>Usual amount</span><input id="eb-amt" type="number" inputmode="decimal" step="0.01" value="${centsInput(b.amount)}"></label>
+      </div>
+      <label class="f"><span>How often</span><select id="eb-freq">
+        ${[['monthly','Monthly'],['even','Even months only'],['odd','Odd months only']].map(([v,l])=>`<option value="${v}" ${b.freq===v?'selected':''}>${l}</option>`).join('')}</select></label>
+      <label class="f"><input id="eb-auto" type="checkbox" ${b.autoPay?'checked':''}>AutoPay</label>
+      <label class="f"><input id="eb-active" type="checkbox" ${b.active!==false?'checked':''}>Active (uncheck to pause without deleting)</label>
+      ${id?`<div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px">
+        <b>Month-by-month amounts</b><span>
+        <button class="btn small" onclick="App.editBillYear('${id}',-1)">‹</button> ${billEditYear}
+        <button class="btn small" onclick="App.editBillYear('${id}',1)">›</button></span></div>
+      <div class="small muted" style="margin:4px 0 6px">Leave blank to use the usual amount. Changed months are highlighted.</div>
+      <div class="months" id="eb-months">${months}</div>`:''}
+      <div class="actions"><button class="btn primary" onclick="App.saveBill('${id||''}')">Save</button>
+      ${id?`<button class="btn danger" onclick="App.deleteBill('${id}')">Delete</button>`:''}</div>`);
+  }
+  function editBillYear(id,d){ readBillForm(id,true); editBill(id,billEditYear+d); }
+  function readBillForm(id,keepOpen){
+    const name=$('eb-name').value.trim(); if(!name){ toast('Enter a name'); return false; }
+    const amt=toCents($('eb-amt').value); if(amt==null){ toast('Enter the usual amount'); return false; }
+    const day=Math.min(31,Math.max(1,parseInt($('eb-day').value)||1));
+    let b=id?state.bills.find(x=>x.id===id):null;
+    if(!b){ b={id:uid('b'),overrides:{}}; state.bills.push(b); }
+    Object.assign(b,{name,category:$('eb-cat').value.trim()||'Other',day,freq:$('eb-freq').value,amount:amt,
+      autoPay:$('eb-auto').checked,active:$('eb-active').checked});
+    document.querySelectorAll('#eb-months input').forEach(inp=>{
+      const v=inp.value.trim(); setOverride(b,billEditYear,+inp.dataset.m, v===''?null:toCents(v));
+    });
+    save(); return true;
+  }
+  function saveBill(id){ if(readBillForm(id)){ closeModal(); render(); } }
+  function deleteBill(id){
+    const b=state.bills.find(x=>x.id===id);
+    if(!confirm(`Delete "${b.name}"? This also removes its month-by-month amounts.`)) return;
+    state.bills=state.bills.filter(x=>x.id!==id); save(); closeModal(); render();
+  }
+
+  // ---------- Paychecks ----------
+  function renderPay(){
+    const p=planFor(state,view.y,view.m), key=mkey(view.y,view.m);
+    let n=0;
+    let h=`<div class="card"><h2>Deposits in ${MONTHS[view.m-1]} ${view.y}</h2>`;
+    for(const d of p.deposits){
+      const num=d.skipped?0:++n;
+      h+=`<div class="row tap" onclick="App.editDeposit('${d.source.id}','${d.date}')">
+        <span class="dot" style="background:${num?checkColor(num):'var(--line)'}"></span>
+        <div class="grow"><div>${num?`Check ${num} · `:''}${md(d.date)}</div><div class="small muted">${esc(d.source.name)}</div></div>
+        ${d.skipped?'<span class="muted small">skipped</span>':`<span class="${d.overridden?'hl':''}">${moneyCls(d.amount)}</span>`}</div>`;
+    }
+    if(!p.deposits.length) h+='<div class="empty">No deposits.</div>';
+    h+=`<div class="small muted" style="margin-top:6px">Total income: ${money(p.income)}. Tap a deposit to change or skip just that one.</div></div>`;
+
+    h+=`<div class="card"><h2>Which check pays which bills</h2>
+      <div class="small muted" style="margin-bottom:6px">Normally each check pays bills due from its date until the day before the next check. Change the start days here for this month only.</div>`;
+    p.checks.forEach((c,i)=>{
+      h+=`<div class="row"><span class="dot" style="background:${checkColor(c.number)}"></span>
+        <span class="grow">Check ${c.number} (${md(c.deposit.date)}) pays from day</span>
+        ${i===0?'<b style="width:64px;text-align:center">1</b>':`<input class="split" data-i="${i}" type="number" inputmode="numeric" min="1" max="31" value="${c.first}" style="width:64px">`}
+        <span class="small muted" style="width:56px">${c.last<c.first?'nothing':'to '+c.last}</span></div>`;
+    });
+    if(p.checks.length>1) h+=`<div class="actions"><button class="btn primary" onclick="App.saveSplit()">Save split</button>
+      ${state.splits[key]?`<button class="btn" onclick="App.resetSplit()">Back to normal</button>`:''}</div>`;
+    if(state.splits[key]) h+=`<div class="note" style="margin:10px 0 0">Custom split in use for this month.</div>`;
+    h+=`</div>`;
+
+    h+=`<div class="card"><h2>Income sources</h2>${state.incomes.map(s=>`
+      <div class="row tap" onclick="App.editIncome('${s.id}')"><div class="grow"><div>${esc(s.name)}${s.active===false?' <span class="muted small">(off)</span>':''}</div>
+      <div class="small muted">${s.schedule==='monthly'?`Monthly on day ${s.day}`:'Every 2 weeks'} · starting ${md(s.firstDate)}, ${s.firstDate.slice(0,4)}</div></div>
+      ${moneyCls(s.amount)}</div>`).join('')}
+      <div class="actions"><button class="btn" onclick="App.editIncome()">+ Add income</button></div></div>`;
+    return h;
+  }
+  function saveSplit(){
+    const p=planFor(state,view.y,view.m), starts=[1];
+    document.querySelectorAll('input.split').forEach(inp=>{ starts[+inp.dataset.i]=Math.min(31,Math.max(1,parseInt(inp.value)||1)); });
+    const normal=p.checks.map((c,i)=>i===0?1:c.deposit.day);
+    if(starts.every((v,i)=>v===normal[i])) delete state.splits[mkey(view.y,view.m)];
+    else state.splits[mkey(view.y,view.m)]=starts;
+    save(); render(); toast('Split saved');
+  }
+  function resetSplit(){ delete state.splits[mkey(view.y,view.m)]; save(); render(); }
+  function editDeposit(srcId,date){
+    const s=state.incomes.find(x=>x.id===srcId), o=(s.overrides||{})[date];
+    openModal(`${esc(s.name)} · ${md(date)}, ${date.slice(0,4)}`,`
+      <label class="f"><span>Amount for this deposit</span><input id="ed-amt" type="number" inputmode="decimal" step="0.01" value="${centsInput(o&&o.amount!=null?o.amount:s.amount)}"></label>
+      <label class="f"><input id="ed-skip" type="checkbox" ${o&&o.skipped?'checked':''}>Skip this deposit (it won't count)</label>
+      <div class="small muted">Usual amount: ${money(s.amount)}</div>
+      <div class="actions"><button class="btn primary" onclick="App.saveDeposit('${srcId}','${date}')">Save</button>
+      ${o?`<button class="btn" onclick="App.clearDeposit('${srcId}','${date}')">Back to usual</button>`:''}</div>`);
+  }
+  function saveDeposit(srcId,date){
+    const s=state.incomes.find(x=>x.id===srcId), amt=toCents($('ed-amt').value), skip=$('ed-skip').checked;
+    s.overrides=s.overrides||{};
+    if(!skip && (amt==null || amt===s.amount)) delete s.overrides[date]; else s.overrides[date]={amount:amt==null?s.amount:amt,skipped:skip};
+    save(); closeModal(); render();
+  }
+  function clearDeposit(srcId,date){ const s=state.incomes.find(x=>x.id===srcId); delete s.overrides[date]; save(); closeModal(); render(); }
+  function editIncome(id){
+    const s=id?state.incomes.find(x=>x.id===id):{name:'',schedule:'biweekly',amount:0,day:1,firstDate:todayStr(),active:true};
+    openModal(id?'Edit income':'New income',`
+      <label class="f"><span>Name</span><input id="ei-name" value="${esc(s.name)}"></label>
+      <label class="f"><span>Usual amount</span><input id="ei-amt" type="number" inputmode="decimal" step="0.01" value="${centsInput(s.amount)}"></label>
+      <label class="f"><span>Schedule</span><select id="ei-sch" onchange="document.getElementById('ei-dayw').style.display=this.value==='monthly'?'block':'none'">
+        <option value="monthly" ${s.schedule==='monthly'?'selected':''}>Monthly</option>
+        <option value="biweekly" ${s.schedule!=='monthly'?'selected':''}>Every 2 weeks</option></select></label>
+      <label class="f" id="ei-dayw" style="display:${s.schedule==='monthly'?'block':'none'}"><span>Day of month</span><input id="ei-day" type="number" inputmode="numeric" min="1" max="31" value="${s.day||1}"></label>
+      <label class="f"><span>First deposit date (every-2-weeks dates count from this one)</span><input id="ei-first" type="date" value="${s.firstDate}"></label>
+      <label class="f"><input id="ei-active" type="checkbox" ${s.active!==false?'checked':''}>Active</label>
+      <div class="small muted">Changing the usual amount here updates every future deposit that hasn't been changed individually.</div>
+      <div class="actions"><button class="btn primary" onclick="App.saveIncome('${id||''}')">Save</button>
+      ${id?`<button class="btn danger" onclick="App.deleteIncome('${id}')">Delete</button>`:''}</div>`);
+  }
+  function saveIncome(id){
+    const name=$('ei-name').value.trim(), amt=toCents($('ei-amt').value), first=$('ei-first').value;
+    if(!name||amt==null||!first) return toast('Fill in name, amount and first date');
+    let s=id?state.incomes.find(x=>x.id===id):null;
+    if(!s){ s={id:uid('i'),overrides:{},order:state.incomes.length}; state.incomes.push(s); }
+    Object.assign(s,{name,amount:amt,schedule:$('ei-sch').value,day:Math.min(31,Math.max(1,parseInt($('ei-day').value)||1)),firstDate:first,active:$('ei-active').checked});
+    save(); closeModal(); render();
+  }
+  function deleteIncome(id){
+    if(!confirm('Delete this income source and its individual changes?')) return;
+    state.incomes=state.incomes.filter(x=>x.id!==id); save(); closeModal(); render();
+  }
+
+  // ---------- Spending ----------
+  function renderSpend(){
+    const {tx,by}=spendingFor(state,view.y,view.m);
+    const tracked=state.categories.filter(c=>c.track!==false), other=state.categories.filter(c=>c.track===false);
+    let totalSpent=0,totalBudget=0;
+    let h=`<div class="toolbar"><button class="btn primary" onclick="App.importStart()">Import bank file</button>
+      <button class="btn" onclick="App.editRules()">Rules</button><button class="btn" onclick="App.editCategories()">Categories & budgets</button></div>`;
+    let rows='';
+    for(const c of tracked){
+      const spent=by[c.name]||0; totalSpent+=spent; totalBudget+=c.budget;
+      if(!spent && !c.budget) continue;
+      const pct=c.budget?Math.min(100,Math.round(spent/c.budget*100)):(spent>0?100:0);
+      rows+=`<div class="row tap" onclick="App.filterCatI(${state.categories.indexOf(c)})" style="${view.spendFilter===c.name?'background:var(--bg)':''}"><div class="grow">
+        <div style="display:flex;justify-content:space-between"><span>${esc(c.name)}</span>
+        <span class="amt ${c.budget&&spent>c.budget?'neg':''}">${money(spent)}${c.budget?` <span class="muted small">of ${money(c.budget)}</span>`:''}</span></div>
+        ${c.budget?`<div class="bar"><i class="${spent>c.budget?'over':''}" style="width:${pct}%"></i></div>`:'<div class="small muted">no budget set</div>'}</div></div>`;
+    }
+    h+=`<div class="card"><h2>Budget vs. actual · ${MONTHS[view.m-1]} ${view.y}</h2>
+      ${rows||'<div class="empty">No spending yet this month. Import your bank file to get started.</div>'}
+      <div class="row"><b class="grow">Total</b><b class="amt ${totalBudget&&totalSpent>totalBudget?'neg':''}">${money(totalSpent)}</b>${totalBudget?`<span class="muted small">of ${money(totalBudget)}</span>`:''}</div>
+      ${other.map(c=>by[c.name]?`<div class="small muted tap" onclick="App.filterCatI(${state.categories.indexOf(c)})">${esc(c.name)} (not counted as spending): ${money(-by[c.name])}</div>`:'').join('')}</div>`;
+    const unc=tx.filter(t=>t.category==='Uncategorized').length;
+    const shown=(view.spendFilter?tx.filter(t=>t.category===view.spendFilter):tx).sort((a,b)=>b.date.localeCompare(a.date));
+    h+=`<div class="card"><h2 style="display:flex;justify-content:space-between">Transactions (${shown.length})
+      ${view.spendFilter?`<button class="btn small" onclick="App.filterCat(null)">Show all</button>`:unc?`<button class="btn small" onclick="App.filterCat('Uncategorized')">${unc} uncategorized</button>`:''}</h2>
+      ${view.spendFilter?`<div class="small muted">Showing ${esc(view.spendFilter)}</div>`:''}`;
+    const opts=state.categories.map(c=>c.name);
+    for(const t of shown){
+      h+=`<div class="row"><span class="muted small" style="width:44px">${md(t.date)}</span>
+        <div class="grow tap" onclick="App.txDetail('${t.id}')"><div class="name">${esc(t.desc)}</div>
+        <div class="small ${t.amount>0?'pos':''}">${t.amount>0?'+':''}${money(t.amount)}</div></div>
+        <select class="inline ${t.category==='Uncategorized'?'hl':''}" onchange="App.setCat('${t.id}',this.value)">
+        ${opts.map(o=>`<option ${o===t.category?'selected':''}>${esc(o)}</option>`).join('')}</select></div>`;
+    }
+    if(!shown.length) h+='<div class="empty">No transactions.</div>';
+    return h+'</div>';
+  }
+  function filterCat(c){ view.spendFilter=c; render(); }
+  function filterCatI(i){ filterCat(state.categories[i].name); }
+  function setCat(id,cat){ const t=state.txns.find(x=>x.id===id); t.category=cat; t.manual=true; save(); render(); }
+  function txDetail(id){
+    const t=state.txns.find(x=>x.id===id);
+    const guess=t.desc.replace(/[#*]\S*/g,'').replace(/\d{3,}/g,'').trim().split(' ').slice(0,2).join(' ').toUpperCase();
+    openModal('Transaction',`
+      <div><b>${esc(t.desc)}</b></div><div class="muted">${md(t.date)}, ${t.date.slice(0,4)} · ${money(t.amount)}</div>
+      <label class="f"><span>Category</span><select id="tx-cat">${state.categories.map(c=>`<option ${c.name===t.category?'selected':''}>${esc(c.name)}</option>`).join('')}</select></label>
+      <label class="f"><input id="tx-rule" type="checkbox" checked>Also make a rule: descriptions containing</label>
+      <input id="tx-kw" value="${esc(guess)}">
+      <div class="small muted" style="margin-top:4px">The rule will also re-sort other transactions you haven't picked by hand.</div>
+      <div class="actions"><button class="btn primary" onclick="App.saveTx('${id}')">Save</button>
+      <button class="btn danger" onclick="App.deleteTx('${id}')">Delete transaction</button></div>`);
+  }
+  function saveTx(id){
+    const t=state.txns.find(x=>x.id===id), cat=$('tx-cat').value;
+    t.category=cat; t.manual=true;
+    if($('tx-rule').checked){
+      const kw=$('tx-kw').value.trim();
+      if(kw){ state.rules=state.rules.filter(r=>r.keyword.toUpperCase()!==kw.toUpperCase()); state.rules.unshift({keyword:kw,category:cat}); applyRules(false); }
+    }
+    save(); closeModal(); render();
+  }
+  function deleteTx(id){ if(!confirm('Delete this transaction?')) return; state.txns=state.txns.filter(x=>x.id!==id); save(); closeModal(); render(); }
+  function applyRules(all){
+    let n=0;
+    for(const t of state.txns){ if(t.manual) continue; if(!all && t.category!=='Uncategorized' && !t.auto) continue;
+      const c=categorize(state,t.desc); if(c!==t.category){ t.category=c; n++; } t.auto=true; }
+    return n;
+  }
+
+  let pending=null;
+  function importStart(){
+    openModal('Import bank file',`
+      <div class="small muted">Download your transactions from your bank's website as a CSV or Excel file, then pick it here. Importing the same file twice won't double-count anything.</div>
+      <label class="f"><span>File</span><input type="file" accept=".csv,.xlsx,.xls,text/csv" onchange="App.importFile(this.files[0])"></label>
+      <div id="imp"></div>`);
+  }
+  async function importFile(file){
+    if(!file) return;
+    $('imp').innerHTML='<div class="muted">Reading…</div>';
+    try{
+      const rows=await readFileRows(file);
+      let hi=rows.findIndex(r=>r.some(c=>/date/i.test(String(c)))); if(hi<0) hi=0;
+      const headers=rows[hi].map((c,i)=>String(c).trim()||`Column ${i+1}`), data=rows.slice(hi+1);
+      const sig=headers.join('|').toLowerCase();
+      const map=Object.assign(guessMapping(headers,data), state.importMaps[sig]||{});
+      pending={headers,data,sig,map};
+      drawImport();
+    }catch(e){ $('imp').innerHTML=`<div class="note">${esc(e.message||'Could not read that file.')}</div>`; }
+  }
+  function drawImport(){
+    const {headers,data,map}=pending;
+    const sel=(k)=>`<select onchange="App.impSet('${k}',+this.value)">${headers.map((h,i)=>`<option value="${i}" ${map[k]===i?'selected':''}>${esc(h)}</option>`).join('')}</select>`;
+    const tx=rowsToTxns(data,map);
+    $('imp').innerHTML=`
+      <label class="f"><span>Date column</span>${sel('date')}</label>
+      <label class="f"><span>Description column</span>${sel('desc')}</label>
+      <label class="f"><span>Amounts are in</span><select onchange="App.impSet('mode',this.value)">
+        <option value="single" ${map.mode==='single'?'selected':''}>One amount column</option>
+        <option value="two" ${map.mode==='two'?'selected':''}>Separate debit and credit columns</option></select></label>
+      ${map.mode==='single'?`<label class="f"><span>Amount column</span>${sel('amt')}</label>
+        <label class="f"><span>In this file, purchases show as</span><select onchange="App.impSet('sign',this.value)">
+        <option value="negative" ${map.sign==='negative'?'selected':''}>Negative numbers (-45.00)</option>
+        <option value="positive" ${map.sign==='positive'?'selected':''}>Positive numbers (45.00)</option></select></label>`
+      :`<label class="f"><span>Debit (money out) column</span>${sel('debit')}</label><label class="f"><span>Credit (money in) column</span>${sel('credit')}</label>`}
+      <div class="small muted" style="margin:8px 0 4px">Preview: purchases should show as negative.</div>
+      <table class="preview">${tx.slice(0,6).map(t=>`<tr><td>${md(t.date)}</td><td>${esc(t.desc.slice(0,28))}</td><td class="amt ${t.amount<0?'neg':''}">${money(t.amount)}</td><td class="muted">${esc(categorize(state,t.desc))}</td></tr>`).join('')}</table>
+      <div class="actions"><button class="btn primary" onclick="App.importCommit()">Import ${tx.length} transactions</button></div>`;
+  }
+  function impSet(k,v){ pending.map[k]=v; drawImport(); }
+  function importCommit(){
+    const tx=rowsToTxns(pending.data,pending.map);
+    const have=new Set(state.txns.map(t=>t.fp)), seen={};
+    let added=0,dup=0;
+    for(const t of tx){
+      const base=`${t.date}|${t.amount}|${t.desc.toUpperCase()}`; seen[base]=(seen[base]||0)+1;
+      const fp=base+'#'+seen[base];
+      if(have.has(fp)){ dup++; continue; }
+      state.txns.push({id:uid('t'),date:t.date,desc:t.desc,amount:t.amount,category:categorize(state,t.desc),auto:true,manual:false,fp});
+      added++;
+    }
+    state.importMaps[pending.sig]=pending.map;
+    save(); closeModal();
+    const months=[...new Set(tx.map(t=>t.date.slice(0,7)))].sort();
+    if(months.length){ const last=months[months.length-1]; view.y=+last.slice(0,4); view.m=+last.slice(5,7); }
+    view.spendFilter=null; render();
+    toast(`Added ${added} transactions${dup?`, skipped ${dup} already imported`:''}`);
+  }
+  function editRules(){
+    const opts=c=>state.categories.map(x=>`<option ${x.name===c?'selected':''}>${esc(x.name)}</option>`).join('');
+    openModal('Category rules',`
+      <div class="small muted">If a description contains the keyword, it gets that category. Rules are checked from the top; the first match wins.</div>
+      <div id="rules">${state.rules.map((r,i)=>ruleRow(r,i,opts)).join('')}</div>
+      <div class="actions"><button class="btn" onclick="App.addRule()">+ Add rule</button></div>
+      <div class="actions"><button class="btn primary" onclick="App.saveRules(true)">Save & re-sort transactions</button></div>
+      <div class="small muted">Re-sorting never changes transactions you picked a category for by hand.</div>`);
+  }
+  function ruleRow(r,i,opts){
+    return `<div class="row rule"><input class="kw" value="${esc(r.keyword)}" placeholder="Keyword" style="flex:1">
+      <select class="inline rc">${opts(r.category)}</select>
+      <button class="btn small" onclick="App.moveRule(this,-1)">↑</button><button class="btn small" onclick="this.parentNode.remove()">✕</button></div>`;
+  }
+  function readRules(){
+    return [...document.querySelectorAll('#rules .rule')].map(d=>({keyword:d.querySelector('.kw').value.trim(),category:d.querySelector('.rc').value})).filter(r=>r.keyword);
+  }
+  function addRule(){
+    const opts=c=>state.categories.map(x=>`<option ${x.name===c?'selected':''}>${esc(x.name)}</option>`).join('');
+    $('rules').insertAdjacentHTML('afterbegin',ruleRow({keyword:'',category:'Other'},0,opts));
+    $('rules').querySelector('.kw').focus();
+  }
+  function moveRule(btn){ const row=btn.parentNode, prev=row.previousElementSibling; if(prev) row.parentNode.insertBefore(row,prev); }
+  function saveRules(){
+    state.rules=readRules(); const n=applyRules(true); save(); closeModal(); render(); toast(`Rules saved${n?`, ${n} transactions re-sorted`:''}`);
+  }
+  function editCategories(){
+    openModal('Categories & budgets',`
+      <div class="small muted">Set a monthly budget for each category. Uncheck "counts" for things that aren't spending, like income or transfers.</div>
+      <div id="cats">${state.categories.map(catRow).join('')}</div>
+      <div class="actions"><button class="btn" onclick="App.addCat()">+ Add category</button></div>
+      <div class="actions"><button class="btn primary" onclick="App.saveCats()">Save</button></div>`);
+  }
+  function catRow(c){
+    return `<div class="row catrow" data-old="${esc(c.name)}"><input class="cn" value="${esc(c.name)}" style="flex:1.4" ${c.name==='Uncategorized'?'readonly':''}>
+      <input class="cb" type="number" inputmode="decimal" step="0.01" value="${centsInput(c.budget)}" placeholder="Budget" style="flex:1">
+      <label class="small" style="white-space:nowrap"><input class="ct" type="checkbox" ${c.track!==false?'checked':''}>counts</label>
+      ${c.name==='Uncategorized'?'':'<button class="btn small" onclick="this.parentNode.remove()">✕</button>'}</div>`;
+  }
+  function addCat(){ $('cats').insertAdjacentHTML('beforeend',catRow({name:'',budget:0,track:true})); }
+  function saveCats(){
+    const rows=[...document.querySelectorAll('#cats .catrow')], next=[], rename={};
+    for(const r of rows){
+      const name=r.querySelector('.cn').value.trim(); if(!name) continue;
+      if(next.some(c=>c.name===name)) continue;
+      next.push({name,budget:toCents(r.querySelector('.cb').value)||0,track:r.querySelector('.ct').checked});
+      if(r.dataset.old && r.dataset.old!==name) rename[r.dataset.old]=name;
+    }
+    if(!next.some(c=>c.name==='Uncategorized')) next.push({name:'Uncategorized',budget:0,track:true});
+    const names=new Set(next.map(c=>c.name));
+    for(const t of state.txns){ if(rename[t.category]) t.category=rename[t.category]; if(!names.has(t.category)){ t.category='Uncategorized'; t.manual=false; } }
+    for(const r of state.rules){ if(rename[r.category]) r.category=rename[r.category]; }
+    state.rules=state.rules.filter(r=>names.has(r.category));
+    state.categories=next; save(); closeModal(); render();
+  }
+
+  // ---------- More ----------
+  function renderMore(){
+    const s=state.settings;
+    const years=[]; for(let y=s.startYear;y<=Math.max(s.startYear,view.y)+1;y++) years.push(y);
+    const yr=view.moreYear||view.y; const ps=yearPlans(state,yr);
+    const inc=ps.reduce((a,p)=>a+p.income,0), bills=ps.reduce((a,p)=>a+p.billsTotal,0);
+    return `<div class="card"><h2>Year at a glance</h2>
+      <select onchange="App.moreYear(+this.value)" style="margin-bottom:8px">${years.map(y=>`<option ${y===yr?'selected':''}>${y}</option>`).join('')}</select>
+      <div class="grid"><div class="stat"><small>Income</small><b>${money(inc)}</b></div><div class="stat"><small>Bills</small><b>${money(bills)}</b></div>
+      <div class="stat"><small>Left over</small><b class="${inc-bills<0?'neg':''}">${money(inc-bills)}</b></div><div class="stat"><small>Carryover at year end</small><b>${money(ps[11].carryOut)}</b></div></div>
+      <div class="row small muted"><span style="width:36px"></span><span class="grow amt">Income</span><span class="grow amt">Bills</span><span class="grow amt">Net</span></div>
+      ${ps.map(p=>`<div class="row tap small" onclick="App.goMonth(${p.y},${p.m})"><span style="width:36px">${MONTHS[p.m-1]}</span>
+        <span class="grow amt">${money(p.income)}</span><span class="grow amt">${money(p.billsTotal)}</span><span class="grow amt ${p.net<0?'neg':''}">${money(p.net)}</span></div>`).join('')}
+      <div class="small muted">Tap a month to open it.</div></div>
+
+      <div class="card"><h2>Starting point</h2>
+      <label class="f"><span>Start month</span><input id="st-month" type="month" value="${mkey(s.startYear,s.startMonth)}"></label>
+      <label class="f"><span>Carryover going into that month</span><input id="st-carry" type="number" inputmode="decimal" step="0.01" value="${centsInput(s.startCarry)}"></label>
+      <div class="actions"><button class="btn primary" onclick="App.saveStart()">Save</button></div></div>
+
+      <div class="card"><h2>Backup</h2>
+      <div class="small muted">Your data lives only on this phone. Save a backup now and then (to Files or iCloud Drive), and after big changes.
+      ${s.lastBackup?`Last backup: ${md(s.lastBackup)}, ${s.lastBackup.slice(0,4)}.`:'<b>No backup yet.</b>'}</div>
+      <div class="actions"><button class="btn primary" onclick="App.backup()">Save backup file</button></div>
+      <label class="f"><span>Restore from a backup or starting-data file (replaces everything here)</span><input type="file" accept=".json,application/json" onchange="App.restore(this.files[0])"></label></div>
+
+      <div class="card"><h2>Put this app on your home screen</h2>
+      <div class="small">In Safari, tap the Share button, then <b>Add to Home Screen</b>. Open it from that icon from then on. The icon version keeps its own data, separate from the Safari tab.</div></div>
+
+      <div class="card"><h2>Start over</h2><div class="small muted">Erases everything on this device. Save a backup first if you might want it back.</div>
+      <div class="actions"><button class="btn danger" onclick="App.resetAll()">Erase everything</button></div></div>`;
+  }
+  function moreYear(y){ view.moreYear=y; render(); }
+  function goMonth(y,m){ view.y=y; view.m=m; tab('dash'); }
+  function saveStart(){
+    const mv=$('st-month').value, c=toCents($('st-carry').value);
+    if(!/^\d{4}-\d{2}$/.test(mv)||c==null) return toast('Enter a month and an amount');
+    state.settings.startYear=+mv.slice(0,4); state.settings.startMonth=+mv.slice(5,7); state.settings.startCarry=c;
+    save(); render(); toast('Saved');
+  }
+  async function backup(){
+    state.settings.lastBackup=todayStr(); save();
+    const name=`budget-backup-${todayStr()}.json`, blob=new Blob([JSON.stringify(state,null,1)],{type:'application/json'});
+    try{
+      const file=new File([blob],name,{type:'application/json'});
+      if(navigator.canShare && navigator.canShare({files:[file]})){ await navigator.share({files:[file],title:'Budget backup'}); render(); return; }
+    }catch(e){ if(e && e.name==='AbortError'){ render(); return; } }
+    const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name; document.body.appendChild(a); a.click();
+    setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); },1000); render();
+  }
+  async function restore(file){
+    if(!file) return;
+    try{
+      const data=JSON.parse(await file.text());
+      if(!data || !Array.isArray(data.bills) || !Array.isArray(data.incomes) || !data.settings) throw new Error();
+      if(!confirm('Replace everything in the app with this backup?')) return;
+      state=Object.assign(seedState(),data); save(); render(); toast('Backup restored');
+    }catch(e){ toast("That file isn't a budget backup"); }
+  }
+  function resetAll(){
+    if(!confirm('Erase all your bills, paychecks and transactions on this device?')) return;
+    state=seedState(); save(); render(); toast('Erased');
+  }
+
+  // ---------- Modal ----------
+  function openModal(title,html){
+    $('sheet').innerHTML=`<h3>${title}<button class="iconbtn" onclick="App.closeModal()" aria-label="Close">✕</button></h3>${html}`;
+    $('overlay').classList.add('open'); $('sheet').scrollTop=0;
+  }
+  function closeModal(){ $('overlay').classList.remove('open'); pending=null; }
+
+  return {init,tab,shiftMonth,billMonth,saveBillMonth,clearBillMonth,editBill,editBillYear,saveBill,deleteBill,
+    saveSplit,resetSplit,editDeposit,saveDeposit,clearDeposit,editIncome,saveIncome,deleteIncome,
+    filterCat,filterCatI,setCat,txDetail,saveTx,deleteTx,importStart,importFile,impSet,importCommit,
+    editRules,addRule,moveRule,saveRules,editCategories,addCat,saveCats,
+    moreYear,goMonth,saveStart,backup,restore,resetAll,closeModal};
+})();
+App.init();
+</script>
+</body>
+</html>
