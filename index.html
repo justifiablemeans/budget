@@ -334,12 +334,155 @@ const App=(()=>{
 
   function load(){
     try{ const raw=localStorage.getItem(KEY); state=raw?JSON.parse(raw):seedState(); }catch(e){ state=seedState(); }
-    if(!raw0()) save();
+    if(!raw0()) writeLocal();
   }
   function raw0(){ try{ return localStorage.getItem(KEY); }catch(e){ return null; } }
+  function writeLocal(){
+    try{ localStorage.setItem(KEY,JSON.stringify(state)); return true; }
+    catch(e){ toast('Could not save on this device'); return false; }
+  }
+  // Every change you make goes through save(): it stores locally, then syncs a few seconds later.
   function save(){
-    try{ localStorage.setItem(KEY,JSON.stringify(state)); }
-    catch(e){ toast('Could not save on this device'); }
+    state.updatedAt=new Date().toISOString();
+    if(writeLocal()){ editSeq++; sync.dirty=true; saveSync(); scheduleSync(); }
+  }
+
+  // ---------- Sync (private GitHub repository) ----------
+  // Your GitHub token is kept only on this device, never inside the budget data or backups.
+  const SKEY='budget-sync-v1', FILE='budget.json';
+  let sync=loadSync(), syncTimer=null, syncing=false, editSeq=0, conflictRemote=null;
+  function loadSync(){ try{ return JSON.parse(localStorage.getItem(SKEY))||{}; }catch(e){ return {}; } }
+  function saveSync(){ try{ localStorage.setItem(SKEY,JSON.stringify(sync)); }catch(e){} }
+  const syncReady=()=>!!(sync.owner && sync.repo && sync.token);
+  function scheduleSync(){ if(!syncReady()) return; clearTimeout(syncTimer); syncTimer=setTimeout(()=>runSync(false),3000); }
+  function b64enc(str){
+    const bytes=new TextEncoder().encode(str); let bin='';
+    for(let i=0;i<bytes.length;i+=0x8000) bin+=String.fromCharCode.apply(null,bytes.subarray(i,i+0x8000));
+    return btoa(bin);
+  }
+  function b64dec(b64){
+    const bin=atob(String(b64).replace(/\s/g,'')), bytes=new Uint8Array(bin.length);
+    for(let i=0;i<bin.length;i++) bytes[i]=bin.charCodeAt(i);
+    return new TextDecoder().decode(bytes);
+  }
+  function syncError(msg,extra){ const e=new Error(msg); Object.assign(e,extra||{}); return e; }
+  async function gh(path,opts){
+    opts=opts||{};
+    let res;
+    try{
+      res=await fetch(`https://api.github.com/repos/${encodeURIComponent(sync.owner)}/${encodeURIComponent(sync.repo)}${path}`,
+        Object.assign({cache:'no-store'},opts,{headers:Object.assign({'Authorization':'Bearer '+sync.token,
+          'Accept':'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'},opts.headers||{})}));
+    }catch(e){ throw syncError('Sync: no internet connection right now.',{quiet:true}); }
+    if(res.status===401) throw syncError('Sync: GitHub rejected the access token (it may have expired). Paste a new one on the More tab.',{loud:true});
+    if(res.status===403) throw syncError('Sync: the token isn\'t allowed to change this repository. Give it "Contents: Read and write" access.',{loud:true});
+    return res;
+  }
+  async function remoteGet(){
+    const r=await gh('/contents/'+FILE);
+    if(r.status===404){
+      const repo=await gh('');
+      if(repo.status===404) throw syncError(`Sync: can't find the repository "${sync.owner}/${sync.repo}". Check the names, and that the token has access to it.`,{loud:true});
+      return null;   // repository exists, the data file just isn't there yet
+    }
+    if(!r.ok) throw syncError(`Sync: GitHub error ${r.status}. Try again in a minute.`);
+    const j=await r.json(); let content=j.content;
+    if(!content){   // big files come back without content; fetch them another way
+      const b=await gh('/git/blobs/'+j.sha); if(!b.ok) throw syncError(`Sync: GitHub error ${b.status}.`);
+      content=(await b.json()).content;
+    }
+    let data; try{ data=JSON.parse(b64dec(content)); }catch(e){ throw syncError('Sync: the file in GitHub is not readable budget data.',{loud:true}); }
+    return {sha:j.sha,data};
+  }
+  async function remotePut(sha){
+    const seq=editSeq;
+    const body={message:'Budget sync '+new Date().toISOString(),content:b64enc(JSON.stringify(state))};
+    if(sha) body.sha=sha;
+    const r=await gh('/contents/'+FILE,{method:'PUT',body:JSON.stringify(body),headers:{'Content-Type':'application/json'}});
+    if(r.status===409 || r.status===422) throw syncError('changed',{retry:true});
+    if(!r.ok) throw syncError(`Sync: GitHub error ${r.status} while saving.`);
+    sync.lastSha=(await r.json()).content.sha;
+    if(editSeq===seq) sync.dirty=false; else scheduleSync();   // you kept editing during the upload
+  }
+  const isEmpty=s=>!s.bills.length && !s.incomes.length && !s.txns.length;
+  function applyRemote(remote){
+    state=Object.assign(seedState(),remote.data); writeLocal();
+    sync.lastSha=remote.sha; sync.dirty=false; render();
+  }
+  function synced(msg){ sync.lastSync=new Date().toISOString(); sync.lastError=null; saveSync(); if(msg) toast(msg); }
+  async function runSync(manual,attempt){
+    if(!syncReady()){ if(manual) toast('Set up sync on the More tab first'); return; }
+    if(syncing) return;
+    syncing=true; let conflict=null;
+    try{
+      const remote=await remoteGet();
+      if(!remote){ await remotePut(null); synced('Uploaded to GitHub'); }
+      else if(!sync.lastSha){                       // first sync on this device
+        if(isEmpty(state)){ applyRemote(remote); synced('Loaded your data from GitHub'); }
+        else conflict=remote;
+      }
+      else if(remote.sha===sync.lastSha){            // nothing changed elsewhere
+        if(sync.dirty){ await remotePut(remote.sha); synced(manual?'Synced':null); }
+        else synced(manual?'Already up to date':null);
+      }
+      else if(!sync.dirty){ applyRemote(remote); synced('Updated with changes from your other device'); }
+      else conflict=remote;                         // changed here AND elsewhere
+    }catch(e){
+      if(e.retry && !attempt){ syncing=false; return runSync(manual,1); }
+      sync.lastError=e.retry?'Sync: the file changed during upload. Tap Sync now.':e.message; saveSync();
+      if(manual || e.loud) toast(sync.lastError);
+    }
+    syncing=false;
+    if(conflict) showConflict(conflict);
+    else if(view && view.tab==='more') render();
+  }
+  function showConflict(remote){
+    conflictRemote=remote;
+    const when=iso=>iso?new Date(iso).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):'unknown';
+    openModal('Which version should I keep?',`
+      <div>Your budget was changed on this device and somewhere else since the last sync, so I can't combine them automatically.</div>
+      <div class="card" style="margin-top:10px"><div><b>This device</b> · last change ${when(state.updatedAt)}</div>
+      <div class="small muted">${state.bills.length} bills · ${state.txns.length} transactions</div></div>
+      <div class="card"><div><b>GitHub (your other device)</b> · last change ${when(remote.data.updatedAt)}</div>
+      <div class="small muted">${(remote.data.bills||[]).length} bills · ${(remote.data.txns||[]).length} transactions</div></div>
+      <div class="small muted">The version you don't pick is replaced. If you're unsure, save a backup of this device first.</div>
+      <div class="actions"><button class="btn primary" onclick="App.resolveConflict('local')">Keep this device's</button>
+      <button class="btn primary" onclick="App.resolveConflict('cloud')">Use GitHub's</button></div>
+      <div class="actions"><button class="btn" onclick="App.backup()">Save a backup of this device first</button></div>`);
+  }
+  async function resolveConflict(which){
+    const remote=conflictRemote; closeModal(); if(!remote) return;
+    if(which==='cloud'){ applyRemote(remote); synced('Now using the version from GitHub'); return; }
+    try{ await remotePut(remote.sha); synced("Uploaded this device's version"); }
+    catch(e){ toast(e.retry?'It changed again. Tap Sync now.':e.message); }
+    render();
+  }
+  function connectSync(){
+    const owner=$('sy-owner').value.trim().replace(/^@/,''), repo=$('sy-repo').value.trim(), token=$('sy-token').value.trim();
+    if(!owner||!repo) return toast('Enter your GitHub username and the repository name');
+    if(!token && !sync.token) return toast('Paste your access token');
+    if(owner!==sync.owner || repo!==sync.repo){ sync.lastSha=null; }
+    Object.assign(sync,{owner,repo},token?{token}:{}); saveSync(); render(); runSync(true);
+  }
+  function disconnectSync(){
+    if(!confirm('Turn off sync on this device? Your data stays here and in GitHub.')) return;
+    sync={}; saveSync(); render();
+  }
+  function syncCard(){
+    const when=iso=>new Date(iso).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
+    const on=syncReady();
+    return `<div class="card"><h2>Sync between devices</h2>
+      ${on?`<div class="small">Syncing with <b>${esc(sync.owner)}/${esc(sync.repo)}</b>. ${sync.lastSync?`Last synced ${when(sync.lastSync)}.`:'Not synced yet.'}
+        ${sync.dirty?' <span class="hl">Changes waiting to upload</span>':''}</div>
+        ${sync.lastError?`<div class="note" style="margin:8px 0 0">${esc(sync.lastError)}</div>`:''}
+        <div class="actions"><button class="btn primary" onclick="App.runSync(true)">Sync now</button><button class="btn" onclick="App.disconnectSync()">Turn off</button></div>`
+      :`<div class="small muted">Keeps your budget the same on your phone and PC, using a private GitHub repository. It syncs when you open the app and a few seconds after each change.</div>`}
+      <details ${on?'':'open'} style="margin-top:8px"><summary class="small">${on?'Change sync settings':'Set up'}</summary>
+      <label class="f"><span>GitHub username</span><input id="sy-owner" autocapitalize="off" autocorrect="off" value="${esc(sync.owner||'')}"></label>
+      <label class="f"><span>Private repository name</span><input id="sy-repo" autocapitalize="off" autocorrect="off" value="${esc(sync.repo||'budget-data')}"></label>
+      <label class="f"><span>Access token</span><input id="sy-token" type="password" autocapitalize="off" autocorrect="off" placeholder="${sync.token?'Saved. Leave blank to keep it.':'Starts with github_pat_'}"></label>
+      <div class="small muted">The token stays on this device only. It is never put in your budget data or backups.</div>
+      <div class="actions"><button class="btn primary" onclick="App.connectSync()">${on?'Save and sync':'Connect and sync'}</button></div></details></div>`;
   }
   function toast(msg){ const t=$('toast'); t.textContent=msg; t.style.display='block'; clearTimeout(toast.t); toast.t=setTimeout(()=>t.style.display='none',2600); }
 
@@ -351,6 +494,9 @@ const App=(()=>{
     try{ if(navigator.storage && navigator.storage.persist) navigator.storage.persist(); }catch(e){}
     if('serviceWorker' in navigator && location.protocol==='https:') navigator.serviceWorker.register('sw.js').catch(()=>{});
     render();
+    runSync(false);
+    // Check for changes from your other device whenever you come back to the app.
+    document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible') runSync(false); });
   }
 
   const TABS=[['dash','Home','◉'],['bills','Bills','☰'],['pay','Paychecks','$'],['spend','Spending','%'],['more','More','⋯']];
@@ -783,13 +929,15 @@ const App=(()=>{
         <span class="grow amt">${money(p.income)}</span><span class="grow amt">${money(p.billsTotal)}</span><span class="grow amt ${p.net<0?'neg':''}">${money(p.net)}</span></div>`).join('')}
       <div class="small muted">Tap a month to open it.</div></div>
 
+      ${syncCard()}
+
       <div class="card"><h2>Starting point</h2>
       <label class="f"><span>Start month</span><input id="st-month" type="month" value="${mkey(s.startYear,s.startMonth)}"></label>
       <label class="f"><span>Carryover going into that month</span><input id="st-carry" type="number" inputmode="decimal" step="0.01" value="${centsInput(s.startCarry)}"></label>
       <div class="actions"><button class="btn primary" onclick="App.saveStart()">Save</button></div></div>
 
       <div class="card"><h2>Backup</h2>
-      <div class="small muted">Your data lives only on this phone. Save a backup now and then (to Files or iCloud Drive), and after big changes.
+      <div class="small muted">Without sync, your data lives only on this device. Save a backup now and then (to Files or iCloud Drive), and after big changes.
       ${s.lastBackup?`Last backup: ${md(s.lastBackup)}, ${s.lastBackup.slice(0,4)}.`:'<b>No backup yet.</b>'}</div>
       <div class="actions"><button class="btn primary" onclick="App.backup()">Save backup file</button></div>
       <label class="f"><span>Restore from a backup or starting-data file (replaces everything here)</span><input type="file" accept=".json,application/json" onchange="App.restore(this.files[0])"></label></div>
@@ -828,7 +976,7 @@ const App=(()=>{
     }catch(e){ toast("That file isn't a budget backup"); }
   }
   function resetAll(){
-    if(!confirm('Erase all your bills, paychecks and transactions on this device?')) return;
+    if(!confirm(syncReady()?'Erase all your bills, paychecks and transactions? Sync is on, so this also erases them on your other devices.':'Erase all your bills, paychecks and transactions on this device?')) return;
     state=seedState(); save(); render(); toast('Erased');
   }
 
@@ -843,7 +991,8 @@ const App=(()=>{
     saveSplit,resetSplit,editDeposit,saveDeposit,clearDeposit,editIncome,saveIncome,deleteIncome,
     filterCat,filterCatI,setCat,txDetail,saveTx,deleteTx,importStart,importFile,impSet,importCommit,
     editRules,addRule,moveRule,saveRules,editCategories,addCat,saveCats,
-    moreYear,goMonth,saveStart,backup,restore,resetAll,closeModal};
+    moreYear,goMonth,saveStart,backup,restore,resetAll,closeModal,
+    runSync,resolveConflict,connectSync,disconnectSync};
 })();
 App.init();
 </script>
